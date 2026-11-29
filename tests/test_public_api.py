@@ -14,7 +14,9 @@ class TestPublicAPI(unittest.TestCase):
             "KMeans",
             "PCA",
             "DecisionTreeClassifier",
+            "DecisionTreeRegressor",
             "RandomForestClassifier",
+            "RandomForestRegressor",
             "GaussianNB",
             "StandardScaler",
             "sigmoid",
@@ -29,6 +31,7 @@ class TestPublicAPI(unittest.TestCase):
             "r2_score",
             "gini_impurity",
             "best_split",
+            "best_regression_split",
         }
 
         self.assertEqual(set(ml_from_scratch.__all__), expected_names)
