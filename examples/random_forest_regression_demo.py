@@ -13,8 +13,10 @@ rng = np.random.default_rng(42)
 X = np.linspace(-3.0, 3.0, 90).reshape(-1, 1)
 y = np.sin(X[:, 0]) + 0.12 * rng.normal(size=X.shape[0])
 
-X_train, X_test = X[:70], X[70:]
-y_train, y_test = y[:70], y[70:]
+indices = rng.permutation(X.shape[0])
+train_indices, test_indices = indices[:70], indices[70:]
+X_train, X_test = X[train_indices], X[test_indices]
+y_train, y_test = y[train_indices], y[test_indices]
 
 model = RandomForestRegressor(
     n_estimators=60,
