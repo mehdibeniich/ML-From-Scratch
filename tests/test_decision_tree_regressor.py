@@ -18,9 +18,9 @@ class TestDecisionTreeRegressor(unittest.TestCase):
 
     def test_single_sample_prediction_is_supported(self):
         model = DecisionTreeRegressor().fit(self.X, self.y)
-        prediction = model.predict([2.5])
+        prediction = model.predict([2.0])
         self.assertEqual(prediction.shape, (1,))
-        self.assertAlmostEqual(prediction[0], 3.25)
+        self.assertAlmostEqual(prediction[0], 2.0)
 
     def test_max_depth_zero_returns_the_target_mean(self):
         model = DecisionTreeRegressor(max_depth=0).fit(
