@@ -1,0 +1,413 @@
+"""Data splitting and cross-validation utilities implemented with NumPy."""
+
+from copy import deepcopy
+import math
+
+import numpy as np
+
+from .metrics import (
+    accuracy_score,
+    mean_absolute_error,
+    mean_squared_error,
+    r2_score,
+)
+
+
+def _validate_random_state(random_state):
+    if random_state is not None and (
+        isinstance(random_state, (bool, np.bool_))
+        or not isinstance(random_state, (int, np.integer))
+        or random_state < 0
+    ):
+        raise ValueError("random_state must be a non-negative integer or None")
+    return None if random_state is None else int(random_state)
+
+
+def _validate_n_splits(n_splits):
+    if (
+        isinstance(n_splits, (bool, np.bool_))
+        or not isinstance(n_splits, (int, np.integer))
+        or n_splits < 2
+    ):
+        raise ValueError("n_splits must be an integer of at least 2")
+    return int(n_splits)
+
+
+def _validate_label_vector(y, name="y"):
+    try:
+        labels = np.asarray(y, dtype=object)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a one-dimensional label array") from exc
+
+    if labels.ndim != 1 or labels.size == 0:
+        raise ValueError(f"{name} must be a non-empty one-dimensional array")
+
+    for label in labels:
+        if label is None or not np.isscalar(label):
+            raise ValueError(f"{name} must contain non-missing scalar labels")
+        try:
+            finite = np.isfinite(label)
+        except TypeError:
+            finite = True
+        if np.ndim(finite) == 0 and not bool(finite):
+            raise ValueError(f"{name} must not contain NaN or infinite labels")
+        try:
+            hash(label)
+        except TypeError as exc:
+            raise ValueError(f"{name} labels must be hashable scalar values") from exc
+
+    return labels
+
+
+def _validate_supervised_data(X, y):
+    try:
+        raw_features = np.asarray(X)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("X must be a rectangular numeric array") from exc
+    if np.iscomplexobj(raw_features):
+        raise ValueError("X must contain real-valued features")
+    try:
+        features = np.asarray(X, dtype=float)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("X must contain numeric features") from exc
+
+    if features.ndim != 2 or features.shape[0] == 0 or features.shape[1] == 0:
+        raise ValueError("X must be a non-empty two-dimensional array")
+    if not np.all(np.isfinite(features)):
+        raise ValueError("X must contain only finite values")
+
+    labels = _validate_label_vector(y)
+    if labels.size != features.shape[0]:
+        raise ValueError("X and y must contain the same number of samples")
+    raw_targets = np.asarray(y)
+    targets = raw_targets if raw_targets.dtype.kind in "biuf" else labels
+    return features, targets
+
+
+def _class_groups(labels):
+    groups = {}
+    for index, label in enumerate(labels):
+        groups.setdefault(label, []).append(index)
+    return list(groups.values())
+
+
+def _allocate_stratified_test_counts(class_counts, n_test):
+    """Allocate exact per-class test counts while keeping every class in both sets."""
+    n_samples = int(np.sum(class_counts))
+    n_classes = len(class_counts)
+    if n_test < n_classes or n_samples - n_test < n_classes:
+        raise ValueError(
+            "stratified splitting requires at least one sample from every class "
+            "in both the train and test sets"
+        )
+    if np.any(class_counts < 2):
+        raise ValueError(
+            "every class needs at least two samples for a stratified split"
+        )
+
+    ideal = class_counts.astype(float) * (n_test / n_samples)
+    allocated = np.floor(ideal).astype(int)
+    allocated = np.maximum(allocated, 1)
+    allocated = np.minimum(allocated, class_counts - 1)
+
+    while int(np.sum(allocated)) < n_test:
+        eligible = np.flatnonzero(allocated < class_counts - 1)
+        errors = ideal[eligible] - allocated[eligible]
+        allocated[eligible[int(np.argmax(errors))]] += 1
+
+    while int(np.sum(allocated)) > n_test:
+        eligible = np.flatnonzero(allocated > 1)
+        errors = allocated[eligible] - ideal[eligible]
+        allocated[eligible[int(np.argmax(errors))]] -= 1
+
+    return allocated
+
+
+def train_test_split(
+    X,
+    y,
+    test_size=0.25,
+    random_state=None,
+    shuffle=True,
+    stratify=None,
+):
+    """Split aligned feature rows and targets into train and test subsets.
+
+    A floating-point test_size is a fraction in (0, 1) and is rounded up
+    to the next whole sample. An integer test_size is an exact test count.
+    When stratify is supplied, every class is represented in both subsets.
+    Returned values are NumPy arrays in the order X_train, X_test, y_train,
+    y_test.
+    """
+    features, targets = _validate_supervised_data(X, y)
+    n_samples = features.shape[0]
+
+    if isinstance(test_size, (bool, np.bool_)):
+        raise ValueError("test_size must be a positive integer or a fraction in (0, 1)")
+    if isinstance(test_size, (int, np.integer)):
+        n_test = int(test_size)
+    elif isinstance(test_size, (float, np.floating)):
+        if not 0.0 < test_size < 1.0:
+            raise ValueError("a fractional test_size must be in (0, 1)")
+        n_test = int(math.ceil(n_samples * float(test_size)))
+    else:
+        raise ValueError("test_size must be a positive integer or a fraction in (0, 1)")
+
+    if n_test < 1 or n_test >= n_samples:
+        raise ValueError("test_size must leave at least one sample in each subset")
+    if not isinstance(shuffle, (bool, np.bool_)):
+        raise ValueError("shuffle must be a boolean")
+    if not shuffle and random_state is not None:
+        raise ValueError("random_state is only supported when shuffle=True")
+    seed = _validate_random_state(random_state)
+
+    if stratify is not None:
+        if not shuffle:
+            raise ValueError("stratified splitting requires shuffle=True")
+        strat_labels = _validate_label_vector(stratify, name="stratify")
+        if strat_labels.size != n_samples:
+            raise ValueError("stratify must contain one label per sample")
+        groups = _class_groups(strat_labels)
+        class_counts = np.asarray([len(group) for group in groups], dtype=int)
+        test_counts = _allocate_stratified_test_counts(class_counts, n_test)
+        rng = np.random.default_rng(seed)
+        train_indices = []
+        test_indices = []
+        for group, class_test_count in zip(groups, test_counts):
+            indices = np.asarray(group, dtype=int)
+            indices = rng.permutation(indices)
+            test_indices.extend(indices[:class_test_count].tolist())
+            train_indices.extend(indices[class_test_count:].tolist())
+        train_indices = rng.permutation(np.asarray(train_indices, dtype=int))
+        test_indices = rng.permutation(np.asarray(test_indices, dtype=int))
+    else:
+        indices = np.arange(n_samples)
+        if shuffle:
+            indices = np.random.default_rng(seed).permutation(indices)
+        if shuffle:
+            test_indices = indices[:n_test]
+            train_indices = indices[n_test:]
+        else:
+            train_indices = indices[: n_samples - n_test]
+            test_indices = indices[n_samples - n_test :]
+
+    return (
+        features[train_indices],
+        features[test_indices],
+        targets[train_indices],
+        targets[test_indices],
+    )
+
+
+class KFold:
+    """Generate consecutive or shuffled folds for cross-validation."""
+
+    def __init__(self, n_splits=5, shuffle=False, random_state=None):
+        self.n_splits = _validate_n_splits(n_splits)
+        if not isinstance(shuffle, (bool, np.bool_)):
+            raise ValueError("shuffle must be a boolean")
+        if not shuffle and random_state is not None:
+            raise ValueError("random_state is only supported when shuffle=True")
+        self.shuffle = bool(shuffle)
+        self.random_state = _validate_random_state(random_state)
+
+    def get_n_splits(self, X=None, y=None):
+        """Return the configured number of folds."""
+        return self.n_splits
+
+    def split(self, X, y=None):
+        """Yield (train_indices, test_indices) pairs covering every sample once."""
+        try:
+            values = np.asarray(X)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("X must be a rectangular array-like object") from exc
+        if values.ndim < 1 or values.shape[0] == 0:
+            raise ValueError("X must contain at least one sample")
+        n_samples = values.shape[0]
+        if self.n_splits > n_samples:
+            raise ValueError("n_splits cannot exceed the number of samples")
+
+        indices = np.arange(n_samples)
+        if self.shuffle:
+            indices = np.random.default_rng(self.random_state).permutation(indices)
+
+        fold_sizes = np.full(self.n_splits, n_samples // self.n_splits, dtype=int)
+        fold_sizes[: n_samples % self.n_splits] += 1
+        current = 0
+        for fold_size in fold_sizes:
+            stop = current + int(fold_size)
+            test_indices = indices[current:stop]
+            train_indices = np.concatenate((indices[:current], indices[stop:]))
+            yield train_indices, test_indices
+            current = stop
+
+
+class StratifiedKFold:
+    """Generate folds that preserve the proportion of each class label."""
+
+    def __init__(self, n_splits=5, shuffle=False, random_state=None):
+        self.n_splits = _validate_n_splits(n_splits)
+        if not isinstance(shuffle, (bool, np.bool_)):
+            raise ValueError("shuffle must be a boolean")
+        if not shuffle and random_state is not None:
+            raise ValueError("random_state is only supported when shuffle=True")
+        self.shuffle = bool(shuffle)
+        self.random_state = _validate_random_state(random_state)
+
+    def get_n_splits(self, X=None, y=None):
+        """Return the configured number of folds."""
+        return self.n_splits
+
+    def split(self, X, y):
+        """Yield train/test indices with every class represented in each test fold."""
+        try:
+            values = np.asarray(X)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("X must be a rectangular array-like object") from exc
+        if values.ndim < 1 or values.shape[0] == 0:
+            raise ValueError("X must contain at least one sample")
+        n_samples = values.shape[0]
+        labels = _validate_label_vector(y)
+        if labels.size != n_samples:
+            raise ValueError("X and y must contain the same number of samples")
+
+        groups = _class_groups(labels)
+        if any(len(group) < self.n_splits for group in groups):
+            raise ValueError(
+                "each class must contain at least n_splits samples"
+            )
+
+        rng = np.random.default_rng(self.random_state)
+        folds = [[] for _ in range(self.n_splits)]
+        offset = 0
+        for group in groups:
+            indices = np.asarray(group, dtype=int)
+            if self.shuffle:
+                indices = rng.permutation(indices)
+            assignments = (np.arange(indices.size) + offset) % self.n_splits
+            for fold_index in range(self.n_splits):
+                folds[fold_index].extend(
+                    indices[assignments == fold_index].tolist()
+                )
+            offset = (offset + indices.size % self.n_splits) % self.n_splits
+
+        all_indices = np.arange(n_samples)
+        for fold in folds:
+            test_indices = np.asarray(sorted(fold), dtype=int)
+            mask = np.ones(n_samples, dtype=bool)
+            mask[test_indices] = False
+            yield all_indices[mask], test_indices
+
+
+def _score_predictions(y_true, y_pred, scoring):
+    if callable(scoring):
+        result = scoring(y_true, y_pred)
+    elif scoring == "accuracy":
+        result = accuracy_score(y_true, y_pred)
+    elif scoring in ("r2", "r2_score"):
+        result = r2_score(y_true, y_pred)
+    elif scoring in ("neg_mean_squared_error", "neg_mse"):
+        result = -mean_squared_error(y_true, y_pred)
+    elif scoring in ("neg_mean_absolute_error", "neg_mae"):
+        result = -mean_absolute_error(y_true, y_pred)
+    elif scoring == "mean_squared_error":
+        result = mean_squared_error(y_true, y_pred)
+    elif scoring == "mean_absolute_error":
+        result = mean_absolute_error(y_true, y_pred)
+    else:
+        raise ValueError(
+            "scoring must be a supported metric name or a callable "
+            "with signature scoring(y_true, y_pred)"
+        )
+
+    score = np.asarray(result)
+    if score.ndim != 0:
+        raise ValueError("scoring must return a single numeric value")
+    try:
+        score = float(score)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("scoring must return a single numeric value") from exc
+    if not np.isfinite(score):
+        raise FloatingPointError("scoring produced a non-finite result")
+    return score
+
+
+def cross_val_score(estimator, X, y, cv=5, scoring="accuracy"):
+    """Evaluate an estimator on each cross-validation test fold.
+
+    Integer cv selects StratifiedKFold for accuracy scoring and KFold for
+    regression or custom scoring. Pass an explicit splitter to control fold
+    construction. The estimator is deep-copied for every fold, so its original
+    fitted state is not modified.
+
+    Supported scoring names are accuracy, r2, neg_mean_squared_error,
+    neg_mean_absolute_error, mean_squared_error, and mean_absolute_error.
+    A callable may instead accept (y_true, y_pred) and return one finite scalar.
+    """
+    features, targets = _validate_supervised_data(X, y)
+    if not callable(getattr(estimator, "fit", None)) or not callable(
+        getattr(estimator, "predict", None)
+    ):
+        raise ValueError("estimator must provide callable fit and predict methods")
+    supported_scoring = {
+        "accuracy",
+        "r2",
+        "r2_score",
+        "neg_mean_squared_error",
+        "neg_mse",
+        "neg_mean_absolute_error",
+        "neg_mae",
+        "mean_squared_error",
+        "mean_absolute_error",
+    }
+    if not callable(scoring) and scoring not in supported_scoring:
+        raise ValueError(
+            "scoring must be a supported metric name or a callable"
+        )
+
+    if isinstance(cv, (int, np.integer)) and not isinstance(cv, (bool, np.bool_)):
+        if cv < 2:
+            raise ValueError("cv must be an integer of at least 2 or a splitter")
+        if scoring == "accuracy":
+            splitter = StratifiedKFold(n_splits=int(cv))
+        else:
+            splitter = KFold(n_splits=int(cv))
+    elif callable(getattr(cv, "split", None)):
+        splitter = cv
+    else:
+        raise ValueError("cv must be an integer or an object with a split method")
+
+    scores = []
+    for fold_number, (train_indices, test_indices) in enumerate(
+        splitter.split(features, targets), start=1
+    ):
+        raw_train_indices = np.asarray(train_indices)
+        raw_test_indices = np.asarray(test_indices)
+        if not np.issubdtype(raw_train_indices.dtype, np.integer) or not np.issubdtype(
+            raw_test_indices.dtype, np.integer
+        ):
+            raise ValueError(f"fold {fold_number} indices must be integers")
+        train_indices = raw_train_indices.astype(int, copy=False)
+        test_indices = raw_test_indices.astype(int, copy=False)
+        for name, indices in (("train", train_indices), ("test", test_indices)):
+            if (
+                indices.ndim != 1
+                or indices.size == 0
+                or np.any(indices < 0)
+                or np.any(indices >= features.shape[0])
+                or np.unique(indices).size != indices.size
+            ):
+                raise ValueError(f"fold {fold_number} has invalid {name} indices")
+        if np.intersect1d(train_indices, test_indices).size:
+            raise ValueError(f"fold {fold_number} train and test indices overlap")
+
+        fold_estimator = deepcopy(estimator)
+        fold_estimator.fit(features[train_indices], targets[train_indices])
+        predictions = fold_estimator.predict(features[test_indices])
+        scores.append(
+            _score_predictions(targets[test_indices], predictions, scoring)
+        )
+
+    if not scores:
+        raise ValueError("cross-validation splitter did not produce any folds")
+    return np.asarray(scores, dtype=float)
