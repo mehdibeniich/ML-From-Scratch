@@ -7,6 +7,12 @@ from .random_forest_classifier import RandomForestClassifier
 from .gaussian_naive_bayes import GaussianNB
 from .knn import KNeighborsClassifier
 from .kmeans import KMeans
+from .model_selection import (
+    KFold,
+    StratifiedKFold,
+    cross_val_score,
+    train_test_split,
+)
 from .pca import PCA
 from .linear_regression import LinearRegression
 from .logistic_regression import (
@@ -33,6 +39,10 @@ __all__ = [
     "RandomForestClassifier",
     "GaussianNB",
     "StandardScaler",
+    "KFold",
+    "StratifiedKFold",
+    "train_test_split",
+    "cross_val_score",
     "sigmoid",
     "binary_cross_entropy_with_logits",
     "accuracy_score",
