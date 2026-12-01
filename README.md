@@ -19,6 +19,7 @@ Learn the mathematics behind machine learning by implementing algorithms step by
 - [x] K-Means clustering
 - [x] Principal component analysis (PCA)
 - [x] Train/test splitting and cross-validation
+- [x] Preprocessing-safe estimator pipelines
 
 ## Implemented
 
@@ -120,6 +121,38 @@ Run `PYTHONPATH=src python examples/model_selection_demo.py` for a complete
 classification and regression workflow. See
 [the model-selection guide](docs/model_selection.md) for API details,
 stratification rules, edge cases, and data-leakage guidance.
+
+### Preprocessing-safe pipelines
+
+**Pipeline** chains feature transformers with a final predictive estimator. Each
+intermediate step implements `fit(X)` and `transform(X)`; the final step
+implements `fit(X, y)` and `predict(X)`. Transformers are fitted only on the
+training rows supplied to the pipeline.
+
+Use Pipeline inside `cross_val_score` so every fold learns its own scaling
+statistics without exposing validation-fold information to preprocessing:
+
+~~~python
+from ml_from_scratch import (
+    KNeighborsClassifier,
+    Pipeline,
+    StandardScaler,
+    cross_val_score,
+)
+
+model = Pipeline([
+    ("scale", StandardScaler()),
+    ("knn", KNeighborsClassifier(n_neighbors=5)),
+])
+scores = cross_val_score(model, X, y, cv=5, scoring="accuracy")
+print(scores.mean())
+~~~
+
+The pipeline validates step definitions and transformed feature shapes, supports
+`predict_proba` when the final estimator provides it, and preserves a previously
+fitted pipeline if a refit fails. See
+[the model-selection guide](docs/model_selection.md) for details and a runnable
+example.
 
 ### Principal component analysis (PCA)
 
