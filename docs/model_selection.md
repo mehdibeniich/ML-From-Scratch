@@ -1,7 +1,8 @@
-# Data Splitting and Cross-Validation
 
-The model-selection module provides reusable data partitioning and evaluation
-utilities for the estimators in this repository. It uses NumPy only.
+# Data Splitting, Cross-Validation, and Pipelines
+
+The model-selection module provides reusable data partitioning, fold-based
+evaluation, and preprocessing-safe estimator composition. It uses NumPy only.
 
 ## Train/test splitting
 
@@ -11,11 +12,7 @@ Use train_test_split to create one holdout set:
 from ml_from_scratch import train_test_split
 
 X_train, X_test, y_train, y_test = train_test_split(
-    X,
-    y,
-    test_size=0.25,
-    random_state=42,
-    stratify=y,
+    X, y, test_size=0.25, random_state=42, stratify=y
 )
 ~~~
 
@@ -56,9 +53,9 @@ for train_indices, test_indices in splitter.split(X, y):
     print(train_indices, test_indices)
 ~~~
 
-Every class must contain at least n_splits samples. This is important for
-small or highly imbalanced datasets: choose fewer folds or collect more
-examples when a rare class cannot appear in every fold.
+Every class must contain at least n_splits samples. For small or highly
+imbalanced datasets, choose fewer folds or collect more examples when a rare
+class cannot appear in every test fold.
 
 ## Evaluating estimators
 
@@ -70,11 +67,7 @@ modified.
 from ml_from_scratch import GaussianNB, cross_val_score
 
 scores = cross_val_score(
-    GaussianNB(),
-    X,
-    y,
-    cv=5,
-    scoring="accuracy",
+    GaussianNB(), X, y, cv=5, scoring="accuracy"
 )
 print("Fold scores:", scores)
 print("Mean accuracy:", scores.mean())
@@ -97,15 +90,14 @@ Supported scoring names:
 
 A custom scorer can be supplied as a callable with the signature
 scoring(y_true, y_pred) and must return one finite numeric value. Negative
-error scores follow the common model-selection convention that larger scores
-are better.
+error scores follow the convention that larger scores are better.
 
 For regression, select a regression metric explicitly:
 
 ~~~python
 from ml_from_scratch import KFold, LinearRegression, cross_val_score
 
-regression_scores = cross_val_score(
+scores = cross_val_score(
     LinearRegression(learning_rate=0.01, n_iterations=2000),
     X_regression,
     y_regression,
@@ -117,27 +109,55 @@ regression_scores = cross_val_score(
 R² requires at least two observations in every test fold. Choose a fold count
 that leaves enough test samples.
 
-## Avoiding data leakage
+## Leakage-safe preprocessing with Pipeline
 
-Do not fit preprocessing statistics on the full dataset before cross-validation.
-For example, fitting StandardScaler once on all of X exposes validation-fold
-information to every training fold. This repository does not yet include a
-Pipeline abstraction that fits transformations independently inside each
-fold. Until one is available, use raw features or implement the preprocessing
-inside each fold's training loop, then apply those training-only statistics to
-that fold's validation data.
+Fitting a scaler or dimensionality-reduction model once on the full dataset
+before cross-validation leaks information from validation folds into training.
+Pipeline prevents this by fitting each intermediate transformer only on the
+current training partition.
 
-The splitters validate sample counts, label shapes, class frequencies,
-random-state settings, and fold indices. cross_val_score validates finite
-numeric features, estimator methods, scoring results, and train/test overlap.
+Each intermediate step must provide fit(X) and transform(X). The final step
+must provide fit(X, y) and predict(X). Step names must be unique public
+Python identifiers. Transformers must preserve the number of samples and
+return finite, real-valued two-dimensional feature arrays.
 
-## Runnable example
+~~~python
+from ml_from_scratch import (
+    KNeighborsClassifier,
+    Pipeline,
+    StandardScaler,
+    cross_val_score,
+)
+
+model = Pipeline([
+    ("scale", StandardScaler()),
+    ("knn", KNeighborsClassifier(n_neighbors=5)),
+])
+scores = cross_val_score(model, X, y, cv=5, scoring="accuracy")
+print("Fold scores:", scores)
+print("Mean accuracy:", scores.mean())
+~~~
+
+cross_val_score deep-copies the complete pipeline for each fold. Pipeline.fit
+then fits that fold's scaler on its training rows and applies the learned
+statistics to its validation rows only. Do not scale the full dataset before
+calling cross_val_score.
+
+Pipeline deep-copies its configured steps before fitting and commits the new
+fitted steps only when every step succeeds. A failed refit therefore leaves a
+previously fitted pipeline unchanged. Inspect fitted components through
+pipeline.named_steps["scale"] or pipeline.named_steps["knn"]; the original
+objects passed to the constructor are not mutated. predict_proba is available
+when the final estimator implements it, and classes_ is exposed when the
+final estimator provides it.
+
+## Runnable examples
 
 From the repository root:
 
     PYTHONPATH=src python examples/model_selection_demo.py
+    PYTHONPATH=src python examples/pipeline_demo.py
 
-The implementation currently focuses on ordinary independent and identically
+The implementation focuses on ordinary independent and identically
 distributed samples. Group-aware splitting, time-series splitting, nested
-cross-validation, sample weights, pipelines, and parallel evaluation are not
-included.
+cross-validation, sample weights, and parallel evaluation are not included.
