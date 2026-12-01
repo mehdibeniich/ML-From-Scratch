@@ -154,7 +154,7 @@ class TestPipeline(unittest.TestCase):
 
     def test_fit_transform_and_fit_then_transform_paths(self):
         pipeline = self.classifier_pipeline().fit(self.X, self.y)
-        self.assertTrue(np.all(np.isfinite(pipeline.predict(self.X))))
+        self.assertEqual(pipeline.predict(self.X).shape, (self.X.shape[0],))
         fallback = Pipeline([
             ("center", RejectNegativeTransformer()),
             ("regressor", MeanRegressor()),
