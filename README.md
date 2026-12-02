@@ -402,3 +402,41 @@ makes initialization reproducible.
 See **docs/kmeans.md** for algorithm details and **examples/kmeans_demo.py** for
 a runnable clustering example. K-Means uses Euclidean distance and is sensitive
 to feature scales; scale heterogeneous features before fitting.
+
+
+### Hyperparameter search
+
+**GridSearchCV** evaluates every combination in a parameter grid using the
+same cross-validation folds, selects the candidate with the highest mean score,
+and optionally refits that candidate on the complete training set. Parameter
+names for pipeline steps use the `step__parameter` convention.
+
+~~~python
+from ml_from_scratch import (
+    GridSearchCV,
+    KNeighborsClassifier,
+    Pipeline,
+    StandardScaler,
+    StratifiedKFold,
+)
+
+model = Pipeline([
+    ("scale", StandardScaler()),
+    ("knn", KNeighborsClassifier()),
+])
+search = GridSearchCV(
+    model,
+    {"knn__n_neighbors": [1, 3, 5]},
+    cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+    scoring="accuracy",
+)
+search.fit(X, y)
+print(search.best_params_)
+print(search.best_score_)
+print(search.predict(X[:3]))
+~~~
+
+The search is exhaustive and sequential. See
+[the model-selection guide](docs/model_selection.md) for result fields,
+parameter validation, refitting behavior, and limitations. Run
+`PYTHONPATH=src python examples/grid_search_demo.py` for a complete example.
