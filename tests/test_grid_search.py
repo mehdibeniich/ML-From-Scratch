@@ -102,6 +102,21 @@ class TestGridSearchCV(unittest.TestCase):
         )
         np.testing.assert_allclose(search.predict([[0.0], [1.0]]), [18.0, 18.0])
 
+    def test_positive_error_scoring_is_minimized(self):
+        X = np.arange(18, dtype=float).reshape(-1, 1)
+        y = 2.0 * X[:, 0] + 1.0
+        search = GridSearchCV(
+            MeanRegressor(),
+            {"offset": [0.0, 100.0]},
+            cv=KFold(3, shuffle=True, random_state=5),
+            scoring="mean_squared_error",
+        ).fit(X, y)
+        self.assertEqual(search.best_params_, {"offset": 0.0})
+        self.assertLess(
+            search.best_score_,
+            search.cv_results_["mean_test_score"][1],
+        )
+
     def test_custom_splitter_is_materialized_only_once(self):
         splitter = CountingSplitter()
         X = np.arange(8, dtype=float).reshape(-1, 1)
