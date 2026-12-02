@@ -407,8 +407,8 @@ to feature scales; scale heterogeneous features before fitting.
 ### Hyperparameter search
 
 **GridSearchCV** evaluates every combination in a parameter grid using the
-same cross-validation folds, selects the candidate with the highest mean score,
-and optionally refits that candidate on the complete training set. Parameter
+same cross-validation folds, selects the candidate with the best mean score
+(positive MSE and MAE are minimized), and optionally refits that candidate on the complete training set. Parameter
 names for pipeline steps use the `step__parameter` convention.
 
 ~~~python
