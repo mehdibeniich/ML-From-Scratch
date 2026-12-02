@@ -1,6 +1,8 @@
 """Data splitting and cross-validation utilities implemented with NumPy."""
 
 from copy import deepcopy
+import inspect
+from itertools import product
 import math
 
 import numpy as np
@@ -411,3 +413,268 @@ def cross_val_score(estimator, X, y, cv=5, scoring="accuracy"):
     if not scores:
         raise ValueError("cross-validation splitter did not produce any folds")
     return np.asarray(scores, dtype=float)
+
+
+
+def _get_estimator_params(estimator, deep=True):
+    """Read constructor parameters from an estimator or its get_params API."""
+    getter = getattr(estimator, "get_params", None)
+    if callable(getter):
+        try:
+            parameters = getter(deep=deep)
+        except TypeError:
+            parameters = getter()
+        if not isinstance(parameters, dict):
+            raise ValueError("estimator.get_params() must return a dictionary")
+        return dict(parameters)
+
+    try:
+        signature = inspect.signature(type(estimator).__init__)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "estimator parameters must be inspectable or exposed by get_params"
+        ) from exc
+
+    parameters = {}
+    for name, parameter in signature.parameters.items():
+        if name == "self" or parameter.kind in (
+            inspect.Parameter.VAR_POSITIONAL,
+            inspect.Parameter.VAR_KEYWORD,
+        ):
+            continue
+        if hasattr(estimator, name):
+            parameters[name] = getattr(estimator, name)
+    return parameters
+
+
+def _clone_estimator_with_params(estimator, parameters):
+    """Create a fresh estimator configured with one parameter combination."""
+    available = _get_estimator_params(estimator, deep=True)
+    unknown = set(parameters) - set(available)
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise ValueError(f"unknown estimator parameter(s): {names}")
+
+    setter = getattr(estimator, "set_params", None)
+    if callable(setter):
+        candidate = deepcopy(estimator)
+        candidate.set_params(**parameters)
+        return candidate
+
+    constructor_parameters = _get_estimator_params(estimator, deep=False)
+    constructor_parameters.update(parameters)
+    try:
+        return type(estimator)(**constructor_parameters)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("could not construct estimator with requested parameters") from exc
+
+
+def _build_parameter_candidates(estimator, param_grid):
+    """Validate a parameter grid and return its Cartesian product."""
+    if not isinstance(param_grid, dict) or not param_grid:
+        raise ValueError("param_grid must be a non-empty dictionary")
+
+    available = _get_estimator_params(estimator, deep=True)
+    names = list(param_grid)
+    choices = []
+    for name, values in param_grid.items():
+        if not isinstance(name, str) or name not in available:
+            raise ValueError(f"unknown estimator parameter: {name!r}")
+        if isinstance(values, (str, bytes)) or not isinstance(
+            values, (list, tuple, np.ndarray)
+        ):
+            raise ValueError(
+                f"values for parameter {name!r} must be a list, tuple, or array"
+            )
+        if isinstance(values, np.ndarray) and values.ndim == 0:
+            raise ValueError(f"values for parameter {name!r} cannot be scalar")
+        parameter_values = list(values)
+        if not parameter_values:
+            raise ValueError(f"values for parameter {name!r} cannot be empty")
+        choices.append(parameter_values)
+
+    return [
+        dict(zip(names, combination))
+        for combination in product(*choices)
+    ]
+
+
+class _FixedSplitter:
+    """Replay one materialized set of folds for every candidate estimator."""
+
+    def __init__(self, splits):
+        self._splits = tuple(
+            (np.asarray(train).copy(), np.asarray(test).copy())
+            for train, test in splits
+        )
+
+    def split(self, X, y=None):
+        for train_indices, test_indices in self._splits:
+            yield train_indices.copy(), test_indices.copy()
+
+
+def _materialize_cv(cv, scoring, features, targets):
+    """Create folds once so every parameter candidate sees identical splits."""
+    if isinstance(cv, (int, np.integer)) and not isinstance(
+        cv, (bool, np.bool_)
+    ):
+        if cv < 2:
+            raise ValueError("cv must be an integer of at least 2 or a splitter")
+        splitter = (
+            StratifiedKFold(n_splits=int(cv))
+            if scoring == "accuracy"
+            else KFold(n_splits=int(cv))
+        )
+    elif callable(getattr(cv, "split", None)):
+        splitter = cv
+    else:
+        raise ValueError("cv must be an integer or an object with a split method")
+
+    try:
+        splits = list(splitter.split(features, targets))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("cv splitter could not generate valid folds") from exc
+    if not splits:
+        raise ValueError("cv splitter did not produce any folds")
+    return _FixedSplitter(splits), len(splits)
+
+
+class GridSearchCV:
+    """Exhaustively select estimator parameters using cross-validation.
+
+    Parameters
+    ----------
+    estimator : object
+        An estimator implementing fit(X, y) and predict(X). Its constructor
+        parameters are discovered from __init__ attributes, or through
+        get_params(deep=True). Nested Pipeline parameters use step__parameter.
+    param_grid : dict
+        Mapping of parameter names to non-empty lists, tuples, or arrays of
+        candidate values. Every Cartesian-product combination is evaluated.
+    cv : int or splitter, default=5
+        Number of folds, or an object implementing split(X, y). Folds are
+        materialized once so all candidates are compared on identical samples.
+    scoring : str or callable, default="accuracy"
+        Scoring policy accepted by cross_val_score.
+    refit : bool, default=True
+        Refit the best candidate on all training data after cross-validation.
+
+    Notes
+    -----
+    This implementation is exhaustive and sequential. It does not perform
+    parallel evaluation, randomized search, nested cross-validation, or
+    automatic parameter inference for estimators without inspectable
+    constructor parameters or a get_params API.
+    """
+
+    def __init__(
+        self,
+        estimator,
+        param_grid,
+        cv=5,
+        scoring="accuracy",
+        refit=True,
+    ):
+        if not callable(getattr(estimator, "fit", None)) or not callable(
+            getattr(estimator, "predict", None)
+        ):
+            raise ValueError("estimator must provide callable fit and predict methods")
+        if not isinstance(refit, (bool, np.bool_)):
+            raise ValueError("refit must be a boolean")
+
+        self.estimator = estimator
+        self.param_grid = deepcopy(param_grid)
+        self.cv = cv
+        self.scoring = scoring
+        self.refit = bool(refit)
+
+        _build_parameter_candidates(self.estimator, self.param_grid)
+
+        self.cv_results_ = None
+        self.best_params_ = None
+        self.best_score_ = None
+        self.best_index_ = None
+        self.best_estimator_ = None
+        self.n_splits_ = None
+        self._is_fitted = False
+
+    def fit(self, X, y):
+        """Evaluate every parameter combination and optionally refit the best."""
+        features, targets = _validate_supervised_data(X, y)
+        candidates = _build_parameter_candidates(self.estimator, self.param_grid)
+        fixed_splitter, n_splits = _materialize_cv(
+            self.cv, self.scoring, features, targets
+        )
+
+        candidate_scores = []
+        for parameters in candidates:
+            candidate = _clone_estimator_with_params(self.estimator, parameters)
+            scores = cross_val_score(
+                candidate,
+                features,
+                targets,
+                cv=fixed_splitter,
+                scoring=self.scoring,
+            )
+            if scores.size != n_splits:
+                raise ValueError(
+                    "cross-validation returned an unexpected number of fold scores"
+                )
+            candidate_scores.append(scores)
+
+        score_matrix = np.vstack(candidate_scores)
+        mean_scores = np.mean(score_matrix, axis=1)
+        std_scores = np.std(score_matrix, axis=1)
+        best_index = int(np.argmax(mean_scores))
+
+        ranking_order = np.argsort(-mean_scores, kind="stable")
+        ranks = np.empty(len(candidates), dtype=int)
+        ranks[ranking_order] = np.arange(1, len(candidates) + 1)
+
+        best_parameters = deepcopy(candidates[best_index])
+        best_estimator = None
+        if self.refit:
+            best_estimator = _clone_estimator_with_params(
+                self.estimator, best_parameters
+            )
+            best_estimator.fit(features, targets)
+
+        results = {
+            "params": deepcopy(candidates),
+            "mean_test_score": mean_scores.copy(),
+            "std_test_score": std_scores.copy(),
+            "rank_test_score": ranks,
+        }
+        for fold_index in range(n_splits):
+            results[f"split{fold_index}_test_score"] = score_matrix[
+                :, fold_index
+            ].copy()
+
+        # Commit fitted search state only after evaluation and optional refit succeed.
+        self.cv_results_ = results
+        self.best_params_ = best_parameters
+        self.best_score_ = float(mean_scores[best_index])
+        self.best_index_ = best_index
+        self.best_estimator_ = best_estimator
+        self.n_splits_ = n_splits
+        self._is_fitted = True
+        return self
+
+    def _get_best_estimator(self):
+        if not self._is_fitted:
+            raise RuntimeError("Call fit before prediction")
+        if self.best_estimator_ is None:
+            raise RuntimeError("prediction requires refit=True")
+        return self.best_estimator_
+
+    def predict(self, X):
+        """Predict with the best estimator refitted on all training data."""
+        return self._get_best_estimator().predict(X)
+
+    def predict_proba(self, X):
+        """Delegate probability prediction when the best estimator supports it."""
+        estimator = self._get_best_estimator()
+        method = getattr(estimator, "predict_proba", None)
+        if not callable(method):
+            raise AttributeError("the best estimator does not provide predict_proba")
+        return method(X)
