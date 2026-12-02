@@ -1,3 +1,4 @@
+
 """Machine-learning algorithms implemented from scratch."""
 
 from .classification_metrics import f1_score, precision_score, recall_score
@@ -7,6 +8,14 @@ from .random_forest_classifier import RandomForestClassifier
 from .gaussian_naive_bayes import GaussianNB
 from .knn import KNeighborsClassifier
 from .kmeans import KMeans
+from .model_selection import (
+    GridSearchCV,
+    KFold,
+    StratifiedKFold,
+    cross_val_score,
+    train_test_split,
+)
+from .pipeline import Pipeline
 from .pca import PCA
 from .linear_regression import LinearRegression
 from .logistic_regression import (
@@ -33,6 +42,12 @@ __all__ = [
     "RandomForestClassifier",
     "GaussianNB",
     "StandardScaler",
+    "Pipeline",
+    "GridSearchCV",
+    "KFold",
+    "StratifiedKFold",
+    "train_test_split",
+    "cross_val_score",
     "sigmoid",
     "binary_cross_entropy_with_logits",
     "accuracy_score",

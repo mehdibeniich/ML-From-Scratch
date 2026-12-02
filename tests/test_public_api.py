@@ -1,3 +1,4 @@
+
 """Regression tests for the package-level public API."""
 
 import unittest
@@ -17,6 +18,12 @@ class TestPublicAPI(unittest.TestCase):
             "RandomForestClassifier",
             "GaussianNB",
             "StandardScaler",
+            "Pipeline",
+            "GridSearchCV",
+            "KFold",
+            "StratifiedKFold",
+            "train_test_split",
+            "cross_val_score",
             "sigmoid",
             "binary_cross_entropy_with_logits",
             "accuracy_score",
