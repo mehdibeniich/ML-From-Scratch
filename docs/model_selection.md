@@ -167,8 +167,11 @@ cross-validation, sample weights, and parallel evaluation are not included.
 
 GridSearchCV evaluates the Cartesian product of a non-empty parameter grid.
 It accepts the same scoring names and custom scorer signature as
-cross_val_score. The best candidate is selected by its mean test score; ties
-keep the first candidate in parameter-grid order.
+cross_val_score. The best candidate is selected by its mean test score. Positive
+`mean_squared_error` and `mean_absolute_error` scores are minimized; all other
+built-in scores and custom scorer outputs are maximized. Custom scorers should
+therefore follow the higher-is-better convention. Ties keep the first candidate
+in parameter-grid order.
 
 ~~~python
 from ml_from_scratch import (
