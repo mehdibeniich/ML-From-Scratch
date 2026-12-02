@@ -9,6 +9,7 @@ from .gaussian_naive_bayes import GaussianNB
 from .knn import KNeighborsClassifier
 from .kmeans import KMeans
 from .model_selection import (
+    GridSearchCV,
     KFold,
     StratifiedKFold,
     cross_val_score,
@@ -42,6 +43,7 @@ __all__ = [
     "GaussianNB",
     "StandardScaler",
     "Pipeline",
+    "GridSearchCV",
     "KFold",
     "StratifiedKFold",
     "train_test_split",
