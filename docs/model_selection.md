@@ -161,3 +161,65 @@ From the repository root:
 The implementation focuses on ordinary independent and identically
 distributed samples. Group-aware splitting, time-series splitting, nested
 cross-validation, sample weights, and parallel evaluation are not included.
+
+
+## Exhaustive hyperparameter search
+
+GridSearchCV evaluates the Cartesian product of a non-empty parameter grid.
+It accepts the same scoring names and custom scorer signature as
+cross_val_score. The best candidate is selected by its mean test score; ties
+keep the first candidate in parameter-grid order.
+
+~~~python
+from ml_from_scratch import (
+    GridSearchCV,
+    KNeighborsClassifier,
+    Pipeline,
+    StandardScaler,
+    StratifiedKFold,
+)
+
+pipeline = Pipeline([
+    ("scale", StandardScaler()),
+    ("knn", KNeighborsClassifier()),
+])
+search = GridSearchCV(
+    pipeline,
+    {"knn__n_neighbors": [1, 3, 5]},
+    cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+    scoring="accuracy",
+)
+search.fit(X, y)
+
+print(search.best_params_)
+print(search.best_score_)
+print(search.cv_results_["mean_test_score"])
+print(search.predict(X[:3]))
+~~~
+
+All candidates use the exact same materialized folds, including when a custom
+splitter is supplied. This makes candidate comparisons fair when a splitter
+uses randomness without a fixed seed. Each fold receives a fresh deep copy of
+the candidate estimator. With the default `refit=True`, the best configuration
+is then fitted on all supplied training data and exposed as
+`best_estimator_`. Set `refit=False` to skip that final fit; in that mode,
+`predict` and `predict_proba` are unavailable.
+
+The `cv_results_` dictionary contains the candidate `params`, per-fold
+`splitN_test_score` arrays, `mean_test_score`, `std_test_score`, and
+stable one-based `rank_test_score` values. `best_params_`,
+`best_score_`, and `best_index_` summarize the selected candidate.
+
+For built-in estimators, constructor parameters are discovered from their
+initializers. Custom estimators should expose matching instance attributes for
+their constructor arguments or implement `get_params(deep=True)`. Pipeline
+supports nested parameter names such as `knn__n_neighbors`.
+
+Grid search is exhaustive and sequential. Parallel evaluation, randomized
+search, nested cross-validation, and automatic error-score substitution are
+not implemented. Choose a modest parameter grid because the number of fits is
+the product of all candidate-list lengths multiplied by the number of folds,
+plus one full-data fit when refit is enabled.
+
+Run `PYTHONPATH=src python examples/grid_search_demo.py` for a runnable
+pipeline-tuning example.
