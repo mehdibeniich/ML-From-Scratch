@@ -19,6 +19,7 @@ class TestPublicAPI(unittest.TestCase):
             "GaussianNB",
             "StandardScaler",
             "Pipeline",
+            "GridSearchCV",
             "KFold",
             "StratifiedKFold",
             "train_test_split",
