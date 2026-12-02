@@ -2,6 +2,7 @@
 """Composable preprocessing and estimator pipelines implemented with NumPy."""
 
 from copy import deepcopy
+import inspect
 
 import numpy as np
 
@@ -52,6 +53,7 @@ class Pipeline:
                 not isinstance(name, str)
                 or not name.isidentifier()
                 or name.startswith("_")
+                or "__" in name
                 or name in {"steps", "named_steps"}
             ):
                 raise ValueError("step names must be public Python identifiers")
@@ -86,6 +88,112 @@ class Pipeline:
     def named_steps(self):
         """Return the pipeline components by their step names."""
         return dict(self.steps)
+
+    def get_params(self, deep=True):
+        """Return constructor parameters, including nested step parameters."""
+        if not isinstance(deep, (bool, np.bool_)):
+            raise ValueError("deep must be a boolean")
+        parameters = {"steps": self.steps}
+        if deep:
+            for name, component in self.steps:
+                parameters[name] = component
+                getter = getattr(component, "get_params", None)
+                if callable(getter):
+                    try:
+                        nested = getter(deep=True)
+                    except TypeError:
+                        nested = getter()
+                else:
+                    try:
+                        signature = inspect.signature(type(component).__init__)
+                    except (TypeError, ValueError):
+                        nested = {}
+                    else:
+                        nested = {
+                            key: getattr(component, key)
+                            for key, item in signature.parameters.items()
+                            if key != "self"
+                            and item.kind not in (
+                                inspect.Parameter.VAR_POSITIONAL,
+                                inspect.Parameter.VAR_KEYWORD,
+                            )
+                            and hasattr(component, key)
+                        }
+                for key, value in nested.items():
+                    parameters[f"{name}__{key}"] = value
+        return parameters
+
+    @staticmethod
+    def _component_with_params(component, parameters):
+        getter = getattr(component, "get_params", None)
+        setter = getattr(component, "set_params", None)
+        if callable(getter) and callable(setter):
+            candidate = deepcopy(component)
+            candidate.set_params(**parameters)
+            return candidate
+
+        try:
+            signature = inspect.signature(type(component).__init__)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "nested component parameters must be inspectable or expose get_params/set_params"
+            ) from exc
+
+        constructor_parameters = {}
+        for name, item in signature.parameters.items():
+            if name == "self" or item.kind in (
+                inspect.Parameter.VAR_POSITIONAL,
+                inspect.Parameter.VAR_KEYWORD,
+            ):
+                continue
+            if hasattr(component, name):
+                constructor_parameters[name] = getattr(component, name)
+
+        unknown = set(parameters) - set(constructor_parameters)
+        if unknown:
+            names = ", ".join(sorted(unknown))
+            raise ValueError(f"unknown component parameter(s): {names}")
+        constructor_parameters.update(parameters)
+        try:
+            return type(component)(**constructor_parameters)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("could not construct component with requested parameters") from exc
+
+    def set_params(self, **parameters):
+        """Set pipeline steps or nested parameters using step__parameter names."""
+        if not parameters:
+            return self
+
+        available = self.get_params(deep=True)
+        unknown = set(parameters) - set(available)
+        if unknown:
+            names = ", ".join(sorted(unknown))
+            raise ValueError(f"unknown pipeline parameter(s): {names}")
+
+        replacement_steps = Pipeline(parameters.get("steps", self.steps)).steps
+        components = dict(replacement_steps)
+        for key, value in parameters.items():
+            if key == "steps":
+                continue
+            if "__" in key:
+                step_name, nested_name = key.split("__", 1)
+                if step_name not in components:
+                    raise ValueError(f"unknown pipeline step: {step_name!r}")
+                components[step_name] = self._component_with_params(
+                    components[step_name], {nested_name: value}
+                )
+            else:
+                if key not in components:
+                    raise ValueError(f"unknown pipeline step: {key!r}")
+                components[key] = value
+
+        candidate = Pipeline(
+            [(name, components[name]) for name, _ in replacement_steps]
+        )
+        self.steps = candidate.steps
+        self.n_features_in_ = None
+        self._is_fitted = False
+        return self
 
     @property
     def classes_(self):
