@@ -555,7 +555,8 @@ class GridSearchCV:
         Number of folds, or an object implementing split(X, y). Folds are
         materialized once so all candidates are compared on identical samples.
     scoring : str or callable, default="accuracy"
-        Scoring policy accepted by cross_val_score.
+        Scoring policy accepted by cross_val_score. Positive MSE and MAE are
+        minimized; other built-in scores and custom scorers are maximized.
     refit : bool, default=True
         Refit the best candidate on all training data after cross-validation.
 
@@ -625,9 +626,16 @@ class GridSearchCV:
         score_matrix = np.vstack(candidate_scores)
         mean_scores = np.mean(score_matrix, axis=1)
         std_scores = np.std(score_matrix, axis=1)
-        best_index = int(np.argmax(mean_scores))
+        minimize_score = self.scoring in (
+            "mean_squared_error",
+            "mean_absolute_error",
+        )
+        best_index = int(
+            np.argmin(mean_scores) if minimize_score else np.argmax(mean_scores)
+        )
 
-        ranking_order = np.argsort(-mean_scores, kind="stable")
+        ranking_values = mean_scores if minimize_score else -mean_scores
+        ranking_order = np.argsort(ranking_values, kind="stable")
         ranks = np.empty(len(candidates), dtype=int)
         ranks[ranking_order] = np.arange(1, len(candidates) + 1)
 
