@@ -36,6 +36,10 @@ reinitialized at poorly represented samples. The lowest-inertia result across
 `predict(X)` assigns new samples, `transform(X)` returns distances to each
 center, and `fit_predict(X)` fits and returns training labels.
 
+Squared-distance calculations are checked for floating-point overflow. Finite
+inputs whose squared distances cannot be represented raise `FloatingPointError`
+rather than silently producing invalid assignments or infinite distances.
+
 K-Means minimizes within-cluster squared Euclidean distance and is sensitive to
 feature scales and outliers. Scale features when their units differ; the model
 does not scale data automatically. Cluster label numbers are arbitrary and may

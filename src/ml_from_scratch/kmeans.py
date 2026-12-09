@@ -60,9 +60,15 @@ class KMeans:
     @staticmethod
     def _squared_distances(X, centers):
         # Clamp tiny negative round-off from the algebraic distance formula.
-        distances = (np.sum(X * X, axis=1)[:, None]
-                     + np.sum(centers * centers, axis=1)[None, :]
-                     - 2.0 * X @ centers.T)
+        # Finite inputs can still overflow during squaring or matrix products.
+        with np.errstate(over="ignore", invalid="ignore"):
+            distances = (np.sum(X * X, axis=1)[:, None]
+                         + np.sum(centers * centers, axis=1)[None, :]
+                         - 2.0 * X @ centers.T)
+        if not np.all(np.isfinite(distances)):
+            raise FloatingPointError(
+                "K-Means squared-distance calculation produced non-finite values"
+            )
         return np.maximum(distances, 0.0)
 
     def _initialize(self, X, rng):

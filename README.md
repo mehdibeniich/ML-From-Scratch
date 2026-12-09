@@ -346,4 +346,5 @@ makes initialization reproducible.
 
 See **docs/kmeans.md** for algorithm details and **examples/kmeans_demo.py** for
 a runnable clustering example. K-Means uses Euclidean distance and is sensitive
-to feature scales; scale heterogeneous features before fitting.
+to feature scales; scale heterogeneous features before fitting. Squared-distance
+overflow from extreme finite values raises `FloatingPointError`.

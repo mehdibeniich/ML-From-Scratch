@@ -75,6 +75,18 @@ class TestKMeans(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.transform([[1.0]])
 
+    def test_distance_overflow_is_reported_by_fit_predict_and_transform(self):
+        model = KMeans(2, random_state=3).fit(self.X)
+        extreme = [[1e200, 1e200]]
+        with self.assertRaises(FloatingPointError):
+            model.predict(extreme)
+        with self.assertRaises(FloatingPointError):
+            model.transform(extreme)
+        with self.assertRaises(FloatingPointError):
+            KMeans(2, random_state=3).fit(
+                [[1e200, 1e200], [-1e200, -1e200]]
+            )
+
     def test_failed_refit_preserves_previous_model(self):
         model = KMeans(2, random_state=3).fit(self.X)
         centers = model.cluster_centers_.copy()
