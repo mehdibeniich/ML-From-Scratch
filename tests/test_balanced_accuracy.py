@@ -12,7 +12,7 @@ class TestBalancedAccuracyScore(unittest.TestCase):
         score = balanced_accuracy_score(
             ["cat", "cat", "cat", "dog"], ["cat", "cat", "dog", "dog"]
         )
-        self.assertEqual(score, 0.75)
+        self.assertAlmostEqual(score, 5 / 6)
 
     def test_explicit_labels_include_absent_class(self):
         score = balanced_accuracy_score(
