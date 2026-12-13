@@ -20,6 +20,7 @@ class TestPublicAPI(unittest.TestCase):
             "sigmoid",
             "binary_cross_entropy_with_logits",
             "accuracy_score",
+            "balanced_accuracy_score",
             "confusion_matrix",
             "precision_score",
             "recall_score",
