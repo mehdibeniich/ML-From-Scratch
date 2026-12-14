@@ -1,6 +1,11 @@
 """Machine-learning algorithms implemented from scratch."""
 
-from .classification_metrics import f1_score, precision_score, recall_score
+from .classification_metrics import (
+    balanced_accuracy_score,
+    f1_score,
+    precision_score,
+    recall_score,
+)
 from .decision_tree import best_split, gini_impurity
 from .decision_tree_classifier import DecisionTreeClassifier
 from .random_forest_classifier import RandomForestClassifier
@@ -36,6 +41,7 @@ __all__ = [
     "sigmoid",
     "binary_cross_entropy_with_logits",
     "accuracy_score",
+    "balanced_accuracy_score",
     "confusion_matrix",
     "precision_score",
     "recall_score",

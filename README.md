@@ -260,7 +260,7 @@ for the algorithm, API, bootstrap behavior, and edge cases.
 
 **confusion_matrix(y_true, y_pred, labels=None)** returns an integer matrix with true classes on rows and predicted classes on columns. By default, comparable labels are sorted; mixed, non-comparable label types retain first-occurrence order. Pass `labels` to choose an explicit order or include classes with zero observations. Every class present in the inputs must appear in an explicit `labels` sequence.
 
-**precision_score**, **recall_score**, and **f1_score** support binary, micro, macro, weighted, and per-class (`average=None`) output. Binary scoring uses `pos_label` (default `1`); multiclass scoring should select an averaging strategy. `zero_division` controls the value used for a zero denominator. See [the classification metrics guide](docs/classification_metrics.md) and run `PYTHONPATH=src python examples/classification_metrics_demo.py` for a complete multiclass example.
+**precision_score**, **recall_score**, and **f1_score** support binary, micro, macro, weighted, and per-class (`average=None`) output. **balanced_accuracy_score** returns the unweighted mean class recall, which is useful when class supports are imbalanced. See [the classification metrics guide](docs/classification_metrics.md) for details. Binary scoring uses `pos_label` (default `1`); multiclass scoring should select an averaging strategy. `zero_division` controls the value used for a zero denominator. See [the classification metrics guide](docs/classification_metrics.md) and run `PYTHONPATH=src python examples/classification_metrics_demo.py` for a complete multiclass example.
 
 Example:
 

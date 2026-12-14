@@ -32,3 +32,25 @@ PYTHONPATH=src python examples/classification_metrics_demo.py
 Focused tests cover binary and string labels, multiclass averaging, custom
 positive labels, class-order control, zero-denominator behavior, and invalid
 inputs.
+
+
+## Balanced accuracy
+
+`balanced_accuracy_score(y_true, y_pred, labels=None, zero_division=0)`
+returns the arithmetic mean of per-class recall. Unlike ordinary accuracy,
+it gives every class equal weight, making it useful when class frequencies
+are imbalanced.
+
+```python
+from ml_from_scratch import balanced_accuracy_score
+
+y_true = [0, 0, 0, 1]
+y_pred = [0, 0, 0, 0]
+
+print(balanced_accuracy_score(y_true, y_pred))  # 0.5
+```
+
+An optional `labels` sequence controls class inclusion and order; it may
+include classes absent from the observations. Their recall uses
+`zero_division`, which must be 0 or 1. All classes observed in either
+input must be included when `labels` is supplied.

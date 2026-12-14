@@ -116,3 +116,19 @@ def f1_score(
     return _classification_score(
         "f1", y_true, y_pred, average, pos_label, labels, zero_division
     )
+
+
+def balanced_accuracy_score(y_true, y_pred, labels=None, zero_division=0):
+    """Return the unweighted mean recall across classes.
+
+    Each class receives equal weight regardless of its support. Explicit
+    labels may include classes absent from y_true; their recall follows
+    zero_division. Every observed class must be included in labels.
+    """
+    return recall_score(
+        y_true,
+        y_pred,
+        average="macro",
+        labels=labels,
+        zero_division=zero_division,
+    )
