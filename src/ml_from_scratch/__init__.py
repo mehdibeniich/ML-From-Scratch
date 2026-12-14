@@ -8,7 +8,9 @@ from .classification_metrics import (
 )
 from .decision_tree import best_split, gini_impurity
 from .decision_tree_classifier import DecisionTreeClassifier
+from .decision_tree_regressor import DecisionTreeRegressor, best_regression_split
 from .random_forest_classifier import RandomForestClassifier
+from .random_forest_regressor import RandomForestRegressor
 from .gaussian_naive_bayes import GaussianNB
 from .knn import KNeighborsClassifier
 from .kmeans import KMeans
@@ -35,7 +37,9 @@ __all__ = [
     "KMeans",
     "PCA",
     "DecisionTreeClassifier",
+    "DecisionTreeRegressor",
     "RandomForestClassifier",
+    "RandomForestRegressor",
     "GaussianNB",
     "StandardScaler",
     "sigmoid",
@@ -51,4 +55,5 @@ __all__ = [
     "r2_score",
     "gini_impurity",
     "best_split",
+    "best_regression_split",
 ]

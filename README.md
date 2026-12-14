@@ -14,7 +14,9 @@ Learn the mathematics behind machine learning by implementing algorithms step by
 - [x] Regression evaluation metrics (MSE, MAE, and R²)
 - [x] K-nearest neighbors
 - [x] Decision trees
+- [x] Decision tree regression
 - [x] Random Forest classification
+- [x] Random Forest regression
 - [x] Gaussian Naive Bayes
 - [x] K-Means clustering
 - [x] Principal component analysis (PCA)
@@ -253,6 +255,43 @@ class order, including when a bootstrap sample omits a rare class.
 Run `PYTHONPATH=src python examples/random_forest_demo.py` for a runnable
 multiclass example. See [the Random Forest guide](docs/random_forest_classifier.md)
 for the algorithm, API, bootstrap behavior, and edge cases.
+
+### Decision tree and Random Forest regression
+
+**DecisionTreeRegressor** recursively chooses feature thresholds that minimize
+weighted child mean-squared error and predicts the mean target in each leaf.
+**RandomForestRegressor** trains randomized trees on bootstrap samples and
+averages their predictions.
+
+- **DecisionTreeRegressor:** supports max depth, minimum split size, randomized
+  feature subsets, deterministic seeds, and normalized MSE-based feature
+  importances.
+- **RandomForestRegressor:** supports bootstrap sampling, configurable tree
+  count and depth, feature subsampling, reproducible seeds, and aggregate
+  feature importances.
+- Both estimators validate finite numeric inputs, accept a single feature row
+  for prediction, and preserve an existing fitted model if refitting fails.
+- **best_regression_split(X, y):** exposes the prefix-sum split search and
+  returns the best feature, threshold, and weighted child MSE.
+
+Example:
+
+~~~python
+import numpy as np
+from ml_from_scratch import RandomForestRegressor
+
+X = np.linspace(-3.0, 3.0, 80).reshape(-1, 1)
+y = np.sin(X[:, 0])
+model = RandomForestRegressor(n_estimators=50, random_state=42)
+model.fit(X, y)
+print(model.predict([[0.25]]))
+print(model.feature_importances_)
+~~~
+
+Run `PYTHONPATH=src python examples/random_forest_regression_demo.py` for a
+complete example with MSE, MAE, and R² evaluation. See the
+[regression tree and forest guide](docs/random_forest_regressor.md) for split
+selection, bootstrap behavior, API details, and edge cases.
 
 ### Classification evaluation metrics
 
